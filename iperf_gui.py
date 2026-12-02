@@ -7,7 +7,7 @@ their values below are reconstruction assumptions. This preserves the original
 connection-per-command design, including its known SSH connection burst issue.
 
 Requires: pip install paramiko
-Run: py -3.12 iperf_vue_gui.py
+Run: py -3.12 iperf_gui.py
 """
 
 import ipaddress

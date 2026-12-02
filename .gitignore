@@ -1,0 +1,5 @@
+.codex-attachments/
+.build-venv/
+__pycache__/
+build/
+dist/

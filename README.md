@@ -16,6 +16,12 @@ bash ping_ues.sh ues.text -i 1 -s 56 -c 100 -W 2
 
 # Continuous ping until Ctrl+C:
 bash ping_ues.sh ues.text -i 1 -s 1400 -c 0
+
+# Ping for 60 seconds, pause 30 seconds, repeat until Ctrl+C:
+bash ping_ues.sh ues.text --on 60 --pause 30 --cycles 0
+
+# Run that schedule for 5 cycles, then exit:
+bash ping_ues.sh ues.text --on 60 --pause 30 --cycles 5
 ```
 
 The file extension can be `.txt`, `.text`, or any plain-text extension. Like
@@ -25,6 +31,11 @@ new log directory. Each IP has its own output log. The terminal shows launched
 processes and exit results; read a log with `tail -f DIRECTORY/IP.log`.
 All selected targets start concurrently. Ctrl+C terminates the script's ping
 jobs. Nonzero ping exits are reported and make the script exit nonzero.
+`--on` sets the per-UE ping deadline and removes the default 10-probe limit.
+It cannot be combined with a positive `-c`. All pings finish before the pause
+starts; there is no pause after the last finite cycle. Repeated runs store
+separate logs in `cycle-1`, `cycle-2`, etc. Errors are logged and subsequent
+cycles continue. `--cycles` defaults to 1; use 0 explicitly to repeat forever.
 
 Run `bash test_ping_ues.sh` for offline parser/argument checks and a regression
 test verifying 50 ping jobs start before any finish. It uses a mock ping and

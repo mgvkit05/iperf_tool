@@ -11,6 +11,9 @@ Usage: bash ping_ues.sh UE_FILE [options]
   -c COUNT     Probes per UE; 0 means unlimited (default: 10)
   -W SECONDS   Reply timeout (default: 2)
   -w SECONDS   Overall deadline per UE; 0 means none (default: 0)
+  --on SECONDS Ping duration per cycle; implies unlimited probe count
+  --pause SECONDS  Pause after each cycle, except the last (default: 0)
+  --cycles N   Number of cycles; 0 repeats until Ctrl+C (default: 1)
   -t TTL       IPv4 TTL, 1-255 (default: 64)
   -o DIRECTORY Create a new directory for per-UE logs (default: unique ./ping-ues.XXXXXX)
   --dry-run    Print parsed targets and commands without sending traffic
@@ -28,13 +31,15 @@ die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 input=$1
 shift
 interval=1 size=56 count=10 timeout=2 deadline=0 ttl=64 outdir='' dry_run=0
+on='' pause=0 cycles=1 count_explicit=0
 while (($#)); do
     case $1 in
-        -i|-s|-c|-W|-w|-t|-o)
+        -i|-s|-c|-W|-w|-t|-o|--on|--pause|--cycles)
             (($# >= 2)) || die "Missing value for $1"
             case $1 in
-                -i) interval=$2 ;; -s) size=$2 ;; -c) count=$2 ;;
+                -i) interval=$2 ;; -s) size=$2 ;; -c) count=$2; count_explicit=1 ;;
                 -W) timeout=$2 ;; -w) deadline=$2 ;; -t) ttl=$2 ;;
+                --on) on=$2 ;; --pause) pause=$2 ;; --cycles) cycles=$2 ;;
                 -o) outdir=$2; [[ -n $outdir ]] || die 'Log directory cannot be empty' ;;
             esac
             shift 2 ;;
@@ -61,6 +66,16 @@ validate_integer Size "$size" 0 65507
 validate_integer Count "$count" 0 2147483647
 validate_integer Deadline "$deadline" 0 2147483647
 validate_integer TTL "$ttl" 1 255
+validate_integer Pause "$pause" 0 2147483647
+validate_integer Cycles "$cycles" 0 2147483647
+if [[ -n $on ]]; then
+    validate_integer On "$on" 1 2147483647
+    ((count_explicit == 0 || count == 0)) || die '--on requires -c 0 or no -c option'
+    ((deadline == 0 || deadline == on)) || die '--on and -w must specify the same duration'
+    deadline=$on
+    count=0
+fi
+((cycles == 1 || count > 0 || deadline > 0)) || die 'Repeated cycles need --on, -w, or a finite count'
 
 # Validate octets and word boundaries, preserve order, and remove duplicates.
 # Mirrors the GUI exclusions: unspecified, loopback, multicast, link-local,
@@ -91,6 +106,7 @@ options=(-4 -n -i "$interval" -s "$size" -W "$timeout" -t "$ttl")
 ((count == 0)) || options+=(-c "$count")
 ((deadline == 0)) || options+=(-w "$deadline")
 printf 'Loaded %d unique UE IPs\n' "${#ips[@]}"
+printf 'Schedule: cycles=%s (0=forever), pause=%ss, deadline=%ss per UE\n' "$cycles" "$pause" "$deadline"
 if ((dry_run)); then
     for ip in "${ips[@]}"; do printf '%q ' ping "${options[@]}" "$ip"; printf '\n'; done
     exit 0
@@ -111,22 +127,41 @@ stop_jobs() {
     exit 130
 }
 trap stop_jobs INT TERM
-for ip in "${ips[@]}"; do
-    ping "${options[@]}" "$ip" > "$outdir/$ip.log" 2>&1 &
-    pids+=("$!")
-    printf 'Started %-15s PID=%s log=%s/%s.log\n' "$ip" "$!" "$outdir" "$ip"
-done
-printf 'All %d ping processes launched. Ctrl+C to stop. Logs: %s\n' "${#ips[@]}" "$outdir"
 failed=0
-for index in "${!pids[@]}"; do
-    if wait "${pids[$index]}"; then
-        printf '%s finished successfully\n' "${ips[$index]}"
-    else
-        rc=$?
-        printf '%s exited with code %d; inspect %s/%s.log\n' "${ips[$index]}" "$rc" "$outdir" "${ips[$index]}"
-        failed=$((failed + 1))
+cycle=1
+while :; do
+    cycle_dir=$outdir
+    if ((cycles != 1)); then
+        cycle_dir="$outdir/cycle-$cycle"
+        mkdir -- "$cycle_dir"
     fi
+    printf '\nStarting cycle %d\n' "$cycle"
+    pids=()
+    for ip in "${ips[@]}"; do
+        ping "${options[@]}" "$ip" > "$cycle_dir/$ip.log" 2>&1 &
+        pids+=("$!")
+        printf 'Started %-15s PID=%s log=%s/%s.log\n' "$ip" "$!" "$cycle_dir" "$ip"
+    done
+    printf 'All %d ping processes launched. Ctrl+C to stop. Logs: %s\n' "${#ips[@]}" "$cycle_dir"
+    for index in "${!pids[@]}"; do
+        if wait "${pids[$index]}"; then
+            printf '%s finished successfully\n' "${ips[$index]}"
+        else
+            rc=$?
+            printf '%s exited with code %d; inspect %s/%s.log\n' "${ips[$index]}" "$rc" "$cycle_dir" "${ips[$index]}"
+            failed=$((failed + 1))
+        fi
+    done
+    ((cycles == 0 || cycle < cycles)) || break
+    printf 'Cycle %d complete. Pausing %s seconds...\n' "$cycle" "$pause"
+    if ((pause > 0)); then
+        # Background sleep lets the signal handler interrupt the pause promptly.
+        sleep "$pause" &
+        wait "$!"
+    fi
+    cycle=$((cycle + 1))
 done
 trap - INT TERM
 printf 'Finished: %d targets, %d with nonzero exit status. Logs: %s\n' "${#ips[@]}" "$failed" "$outdir"
+printf 'Completed %d cycle(s). Nonzero exits are counted across all cycles.\n' "$cycle"
 ((failed == 0))

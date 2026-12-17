@@ -2,6 +2,27 @@
 
 Tkinter GUI for launching remote iperf downlink sessions over SSH.
 
+## Ping traffic tool
+
+Run `python ping_gui.py` (requires `pip install paramiko`). Load the same UE
+text file, select targets, enter the same SSH credentials, and click Start ping.
+The remote server must provide Linux iputils `ping`; commands run on that server
+toward each selected UE. The input parser, password authentication, connection
+timeout, retries, and one-SSH-connection-per-target flow match the iperf tool.
+
+Controls include interval in seconds, ICMP payload bytes (excluding IP/ICMP
+headers), count, reply timeout in seconds, deadline in seconds, and TTL.
+Count defaults to 10. Set count to 0 for no count limit, and deadline to 0 for no
+deadline. With both set to 0, sessions run until Stop. Parallel-session limits
+apply for the full command duration: additional UEs wait for a free slot.
+Stop closes active SSH sessions, using the same PTY approach as the iperf tool.
+Short intervals may require additional permissions on the server.
+
+The GUI provides command preview and numbered live output. Validate ping
+settings before launching; arbitrary shell arguments are not accepted.
+Run offline checks with `python -m unittest test_ping_gui -v`.
+The earlier iperf EXE does not include this new ping GUI.
+
 ## Windows executable
 
 Download [iperf_gui.exe](releases/iperf_gui.exe?raw=true) and double-click it.

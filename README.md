@@ -2,6 +2,34 @@
 
 Tkinter GUI for launching remote iperf downlink sessions over SSH.
 
+## Run ping directly on the Linux server
+
+Copy `ping_ues.sh` and the UE text file to your Linux server. No Python or SSH
+library is needed; the script uses Bash 4+, awk, and Linux iputils ping.
+
+```bash
+# Inspect targets without sending traffic:
+bash ping_ues.sh ues.text --dry-run
+
+# Ping all parsed UE IPs concurrently, 100 probes each:
+bash ping_ues.sh ues.text -i 1 -s 56 -c 100 -W 2
+
+# Continuous ping until Ctrl+C:
+bash ping_ues.sh ues.text -i 1 -s 1400 -c 0
+```
+
+The file extension can be `.txt`, `.text`, or any plain-text extension. Like
+the GUI, all columns are scanned; duplicate and special addresses are skipped.
+Use `-w` for an overall deadline in seconds, `-t` for TTL, and `-o` to name a
+new log directory. Each IP has its own output log. The terminal shows launched
+processes and exit results; read a log with `tail -f DIRECTORY/IP.log`.
+All selected targets start concurrently. Ctrl+C terminates the script's ping
+jobs. Nonzero ping exits are reported and make the script exit nonzero.
+
+Run `bash test_ping_ues.sh` for offline parser/argument checks and a regression
+test verifying 50 ping jobs start before any finish. It uses a mock ping and
+sends no network traffic.
+
 ## Ping traffic tool
 
 Run `python ping_gui.py` (requires `pip install paramiko`). Load the same UE
